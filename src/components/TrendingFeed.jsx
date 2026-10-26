@@ -16,6 +16,30 @@ const GlobeIcon = () => (
   </svg>
 );
 
+function Section({ title, subtitle, icon, data, tinted }) {
+  if (!data || data.length === 0) return null;
+  return (
+    <div className={`mt-8 ${tinted ? 'bg-orange-50/50 border-y border-orange-100 py-3' : ''}`}>
+      <div className="px-5 mb-4">
+        <div className="flex items-center gap-2.5">
+          <span className={tinted ? 'text-orange-500' : 'text-slate-400'}>{icon}</span>
+          <h2 className="text-[19px] font-black text-slate-900 tracking-tight">{title}</h2>
+        </div>
+        {subtitle && (
+          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1 ml-[26px]">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      <div className="flex overflow-x-auto gap-4 px-5 pb-4 snap-x snap-mandatory scrollbar-hide">
+        {data.map(meal => (
+          <FoodCard key={meal._id || meal.id} meal={meal} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function TrendingFeed() {
   const { location, searchQuery, setSearchQuery, selectedCategory } = useApp();
   const [meals, setMeals] = useState([]);
@@ -63,31 +87,8 @@ export default function TrendingFeed() {
     }
   });
 
-  const Section = ({ title, subtitle, icon, data, tinted }) => {
-    if (data.length === 0) return null;
-    return (
-      <div className={`mt-8 ${tinted ? 'bg-orange-50/50 border-y border-orange-100 py-3' : ''}`}>
-        <div className="px-5 mb-4">
-          <div className="flex items-center gap-2.5">
-            <span className={tinted ? 'text-orange-500' : 'text-slate-400'}>{icon}</span>
-            <h2 className="text-[19px] font-black text-slate-900 tracking-tight">{title}</h2>
-          </div>
-          {subtitle && (
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1 ml-[26px]">
-              {subtitle}
-            </p>
-          )}
-        </div>
-        <div className="flex overflow-x-auto gap-4 px-5 pb-4 snap-x snap-mandatory scrollbar-hide">
-          {data.map(meal => (
-            <FoodCard key={meal._id || meal.id} meal={meal} />
-          ))}
-        </div>
-      </div>
-    );
-  };
-
   if (isLoading) {
+
     return (
       <div className="py-20 flex flex-col items-center justify-center space-y-4">
         <div className="w-10 h-10 border-4 border-slate-100 border-t-orange-500 rounded-full animate-spin"></div>

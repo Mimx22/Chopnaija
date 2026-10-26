@@ -1,5 +1,26 @@
 // Dynamically resolves the backend URL — works on localhost AND on phone via network IP
+import { FALLBACK_MEALS, FALLBACK_VENDORS, scoreMealsByLocation, scoreVendorsByLocation } from './mockData';
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:3000`;
+
+const STORAGE_KEY_ORDERS = 'chopnaija_orders';
+
+function getLocalOrders() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ORDERS);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalOrders(orders) {
+  try {
+    localStorage.setItem(STORAGE_KEY_ORDERS, JSON.stringify(orders));
+  } catch (e) {
+    console.error('Failed to save order to localStorage', e);
+  }
+}
 
 export const api = {
   /**
@@ -22,13 +43,22 @@ export const api = {
         }
       }
 
-      const response = await fetch(url);
+      // Add 2.5s timeout for fast fallback if server is offline/sleeping
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch meals');
-      
-      return await response.json();
+      const data = await response.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+      return scoreMealsByLocation(FALLBACK_MEALS, location);
     } catch (error) {
-      console.error('Error fetching meals from backend:', error);
-      return []; // Return empty array to prevent frontend crash
+      console.warn('Backend unavailable, using built-in proximity meals dataset:', error.message);
+      return scoreMealsByLocation(FALLBACK_MEALS, location);
     }
   },
 
@@ -46,8 +76,14 @@ export const api = {
       if (!response.ok) throw new Error('Failed to create meal');
       return await response.json();
     } catch (error) {
-      console.error('Error creating meal:', error);
-      return null;
+      console.warn('Backend unavailable, saving meal locally:', error.message);
+      const newMeal = {
+        _id: `meal-${Date.now()}`,
+        ...mealData,
+        score: 0,
+      };
+      FALLBACK_MEALS.push(newMeal);
+      return newMeal;
     }
   },
 
@@ -61,7 +97,12 @@ export const api = {
       if (!response.ok) throw new Error('Failed to delete meal');
       return await response.json();
     } catch (error) {
-      console.error('Error deleting meal:', error);
+      console.warn('Backend unavailable, deleting meal locally:', error.message);
+      const idx = FALLBACK_MEALS.findIndex(m => m._id === id || m.id === id);
+      if (idx !== -1) {
+        FALLBACK_MEALS.splice(idx, 1);
+        return { deleted: true };
+      }
       return { deleted: false };
     }
   },
@@ -86,12 +127,21 @@ export const api = {
         }
       }
 
-      const response = await fetch(url);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch vendors');
-      return await response.json();
+      const data = await response.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+      return scoreVendorsByLocation(FALLBACK_VENDORS, location);
     } catch (error) {
-      console.error('Error fetching vendors:', error);
-      return [];
+      console.warn('Backend unavailable, using built-in vendor list:', error.message);
+      return scoreVendorsByLocation(FALLBACK_VENDORS, location);
     }
   },
 
@@ -101,12 +151,17 @@ export const api = {
    */
   async getMealsByVendor(vendorId) {
     try {
-      const response = await fetch(`${BASE_URL}/meals?vendorId=${vendorId}`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/meals?vendorId=${vendorId}`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch vendor meals');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching vendor meals:', error);
-      return [];
+      console.warn('Backend unavailable, filtering fallback meals by vendorId');
+      return FALLBACK_MEALS.filter(m => m.vendorId === vendorId);
     }
   },
 
@@ -116,16 +171,33 @@ export const api = {
    */
   async vendorLogin(identifier, accessCode) {
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
       const response = await fetch(`${BASE_URL}/vendors/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, accessCode }),
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Login request failed');
-      return await response.json(); // { success, vendor? , message? }
+      return await response.json();
     } catch (error) {
-      console.error('Vendor login error:', error);
-      return { success: false, message: 'Network error. Please try again.' };
+      console.warn('Backend unavailable, testing fallback vendor login credentials');
+      const cleanIdent = (identifier || '').trim().toLowerCase();
+      const cleanCode = (accessCode || '').trim();
+
+      const matched = FALLBACK_VENDORS.find(v => 
+        (v.email.toLowerCase() === cleanIdent || v.phone === cleanIdent) && 
+        v.accessCode === cleanCode
+      );
+
+      if (matched) {
+        return { success: true, vendor: matched };
+      }
+      return { success: false, message: 'Invalid vendor credentials or access code.' };
     }
   },
 
@@ -135,12 +207,19 @@ export const api = {
    */
   async getVendorDetails(id) {
     try {
-      const response = await fetch(`${BASE_URL}/vendors/${id}`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/vendors/${id}`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch vendor details');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching vendor details:', error);
-      return null;
+      console.warn('Backend unavailable, using fallback vendor detail');
+      const vendor = FALLBACK_VENDORS.find(v => v._id === id);
+      const meals = FALLBACK_MEALS.filter(m => m.vendorId === id);
+      return vendor ? { vendor, meals } : null;
     }
   },
 
@@ -149,13 +228,38 @@ export const api = {
    * Submits a real order to the backend and saves to MongoDB.
    */
   async placeOrder(orderData) {
-    const response = await fetch(`${BASE_URL}/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(orderData),
-    });
-    if (!response.ok) throw new Error('Failed to place order');
-    return await response.json();
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(orderData),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!response.ok) throw new Error('Failed to place order');
+      return await response.json();
+    } catch (error) {
+      console.warn('Backend unavailable, creating local order with simulation code:', error.message);
+      // Generate a realistic 4-digit verification code
+      const deliveryCode = Math.floor(1000 + Math.random() * 9000).toString();
+      const newOrder = {
+        _id: `ord-${Date.now()}`,
+        ...orderData,
+        status: 'pending',
+        deliveryCode,
+        createdAt: new Date().toISOString(),
+      };
+
+      const orders = getLocalOrders();
+      orders.unshift(newOrder);
+      saveLocalOrders(orders);
+
+      return newOrder;
+    }
   },
 
   /**
@@ -164,12 +268,18 @@ export const api = {
    */
   async getOrderHistory(identifier) {
     try {
-      const response = await fetch(`${BASE_URL}/orders/user/${encodeURIComponent(identifier)}`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/orders/user/${encodeURIComponent(identifier)}`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch order history');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching order history:', error);
-      return [];
+      const orders = getLocalOrders();
+      const cleanIdent = (identifier || '').trim().toLowerCase();
+      return orders.filter(o => (o.user || '').toLowerCase() === cleanIdent);
     }
   },
 
@@ -179,12 +289,17 @@ export const api = {
    */
   async getVendorOrders(vendorId) {
     try {
-      const response = await fetch(`${BASE_URL}/orders/vendor/${vendorId}`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/orders/vendor/${vendorId}`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch vendor orders');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching vendor orders:', error);
-      return [];
+      const orders = getLocalOrders();
+      return orders.filter(o => o.items && o.items.some(i => i.vendorId === vendorId));
     }
   },
 
@@ -202,7 +317,13 @@ export const api = {
       if (!response.ok) throw new Error('Failed to update order status');
       return await response.json();
     } catch (error) {
-      console.error('Error updating order status:', error);
+      const orders = getLocalOrders();
+      const order = orders.find(o => o._id === orderId);
+      if (order) {
+        order.status = status;
+        saveLocalOrders(orders);
+        return order;
+      }
       return null;
     }
   },
@@ -224,7 +345,17 @@ export const api = {
       }
       return await response.json();
     } catch (error) {
-      console.error('Error verifying delivery:', error);
+      const orders = getLocalOrders();
+      const order = orders.find(o => o._id === orderId);
+      if (order) {
+        if (order.deliveryCode === code) {
+          order.status = 'delivered';
+          saveLocalOrders(orders);
+          return { success: true, order };
+        } else {
+          throw new Error('Invalid verification code');
+        }
+      }
       throw error;
     }
   },
@@ -235,11 +366,15 @@ export const api = {
    */
   async getLocations() {
     try {
-      const response = await fetch(`${BASE_URL}/locations`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/locations`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch locations');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching locations from backend:', error);
       return { federalUniversities: [], stateUniversities: [], polytechnics: [], cities: [] };
     }
   },
@@ -250,11 +385,15 @@ export const api = {
    */
   async getCities() {
     try {
-      const response = await fetch(`${BASE_URL}/locations/cities`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+
+      const response = await fetch(`${BASE_URL}/locations/cities`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
       if (!response.ok) throw new Error('Failed to fetch cities');
       return await response.json();
     } catch (error) {
-      console.error('Error fetching cities from backend:', error);
       return [];
     }
   },

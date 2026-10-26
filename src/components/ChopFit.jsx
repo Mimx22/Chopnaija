@@ -6,23 +6,35 @@ import { api } from '../services/api';
 import oatmealBreakfast from '../assets/food/oatmeal_eggs_breakfast.png';
 import boiledYamImage from '../assets/food/boiled_yam_egg_sauce.png'; // Using this as another high-quality breakfast fallback
 
+const GEN_STEPS = [
+  'Analyzing your biometrics...',
+  'Calculating Mifflin-St Jeor targets...',
+  'Balancing macronutrient ratios...',
+  'Curating personalized Nigerian meals...'
+];
+
 export default function ChopFit() {
   const { location } = useApp();
   const [meals, setMeals] = useState([]);
   const [isLoadingMeals, setIsLoadingMeals] = useState(true);
   
   const [goal, setGoal] = useState('');
-  const [weight, setWeight] = useState('');
-  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('70');
+  const [height, setHeight] = useState('175');
   const [activity, setActivity] = useState('moderate');
   
   const [calculatedTargets, setCalculatedTargets] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+  const [genStep, setGenStep] = useState(0);
 
   const calculateTDEE = () => {
     // Basic Mifflin-St Jeor (assuming average age 25 for simplicity)
-    const baseBMR = (10 * parseFloat(weight)) + (6.25 * parseFloat(height)) - (5 * 25) + 5;
+    const w = parseFloat(weight) || 70;
+    const h = parseFloat(height) || 175;
+    const baseBMR = (10 * w) + (6.25 * h) - (5 * 25) + 5;
     const multipliers = { low: 1.2, moderate: 1.55, high: 1.75 };
-    const tdee = baseBMR * multipliers[activity];
+    const tdee = baseBMR * (multipliers[activity] || 1.55);
     
     let target = tdee;
     if (goal === 'Lose weight') target -= 500;
@@ -48,15 +60,17 @@ export default function ChopFit() {
 
   // Smart filtering using real nutrition data if available
   const currentMeals = meals.filter(m => {
-    if (!goal) return false;
-    if (goal === 'Lose weight') return (m.calories && m.calories < 700) || m.tags?.includes('low-calorie');
-    if (goal === 'Gain muscle') return (m.protein && m.protein > 35) || m.tags?.includes('high-protein');
-    return m.tags?.includes('balanced') || m.category === 'Healthy';
+    if (!goal) return true;
+    if (goal === 'Lose weight') return (m.calories && m.calories <= 750) || m.tags?.includes('low-calorie') || m.category === 'Healthy';
+    if (goal === 'Gain muscle') return (m.protein && m.protein >= 30) || m.tags?.includes('high-protein');
+    return m.tags?.includes('balanced') || m.category === 'Healthy' || m.category === 'Rice Meals';
   });
+
+  const displayMeals = currentMeals.length > 0 ? currentMeals : meals;
 
   const handleGenerate = (e) => {
     e.preventDefault();
-    if (!goal || !weight || !height) return;
+    if (!goal) return;
     
     setIsGenerating(true);
     setShowResults(false);
@@ -66,11 +80,11 @@ export default function ChopFit() {
     setCalculatedTargets(targets);
     
     // Simulate multi-step processing
-    const stepDuration = 800;
-    genSteps.forEach((_, idx) => {
+    const stepDuration = 500;
+    GEN_STEPS.forEach((_, idx) => {
       setTimeout(() => {
         setGenStep(idx);
-        if (idx === genSteps.length - 1) {
+        if (idx === GEN_STEPS.length - 1) {
           setTimeout(() => {
             setIsGenerating(false);
             setShowResults(true);
@@ -196,7 +210,7 @@ export default function ChopFit() {
                   <div className="relative">
                     <input 
                       type="number" 
-                      placeholder="--" 
+                      placeholder="70" 
                       value={weight}
                       onChange={(e) => setWeight(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-100 rounded-[16px] py-4 pl-4 pr-10 text-slate-900 font-bold focus:ring-2 focus:ring-slate-900/10 placeholder:text-gray-300 transition-all" 
@@ -209,7 +223,7 @@ export default function ChopFit() {
                   <div className="relative">
                     <input 
                       type="number" 
-                      placeholder="--" 
+                      placeholder="175" 
                       value={height}
                       onChange={(e) => setHeight(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-100 rounded-[16px] py-4 pl-4 pr-10 text-slate-900 font-bold focus:ring-2 focus:ring-slate-900/10 placeholder:text-gray-300 transition-all" 
@@ -224,9 +238,9 @@ export default function ChopFit() {
           <button 
             type="submit" 
             disabled={!goal || isGenerating}
-            className={`w-full py-4.5 rounded-[20px] font-black text-sm tracking-widest uppercase transition-all duration-300 flex items-center justify-center gap-3 h-14 ${
+            className={`w-full rounded-[20px] font-black text-sm tracking-widest uppercase transition-all duration-300 flex items-center justify-center gap-3 h-14 ${
               !goal 
-                ? 'bg-slate-200 text-slate-400 cursor-not-allowed hidden' 
+                ? 'bg-slate-200 text-slate-400 cursor-not-allowed' 
                 : isGenerating 
                   ? 'bg-slate-900 text-white shadow-lg'
                   : 'bg-orange-500 text-white shadow-[0_10px_30px_-10px_rgba(249,115,22,0.6)] hover:bg-orange-600 active:scale-95'
@@ -238,9 +252,9 @@ export default function ChopFit() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                {genSteps[genStep]}
+                {GEN_STEPS[genStep]}
               </>
-            ) : 'Get My Meals'}
+            ) : goal ? 'Get My Meals' : 'Select a Goal Above'}
           </button>
         </form>
       </div>
@@ -268,8 +282,8 @@ export default function ChopFit() {
             <div className="relative pl-7 space-y-7 border-l-[3px] border-slate-100 ml-2">
               {[
                 { time: 'Breakfast', label: goal === 'Lose weight' ? 'Oatmeal & Boiled Egg' : goal === 'Gain muscle' ? '4 Eggs & Sweet Potato' : 'Fruit Parfait & Toast', img: goal === 'Lose weight' ? oatmealBreakfast : boiledYamImage },
-                { time: 'Lunch', label: currentMeals[0]?.name || 'Recommended Meal', img: currentMeals[0]?.image || null },
-                { time: 'Dinner', label: currentMeals[1]?.name || 'Recommended Meal', img: currentMeals[1]?.image || null }
+                { time: 'Lunch', label: displayMeals[0]?.name || 'Recommended Meal', img: displayMeals[0]?.image || null },
+                { time: 'Dinner', label: displayMeals[1]?.name || displayMeals[0]?.name || 'Recommended Meal', img: displayMeals[1]?.image || displayMeals[0]?.image || null }
               ].map((plan, idx) => (
                 <div key={idx} className="relative">
                   {/* Timeline Dot */}
@@ -298,7 +312,7 @@ export default function ChopFit() {
         <div className="mb-2">
           <h3 className="text-[24px] font-black text-slate-900 tracking-tighter leading-none mb-5">Recommended</h3>
           <div className="grid grid-cols-1 gap-4">
-            {currentMeals.map((meal) => (
+            {displayMeals.map((meal) => (
               <FitMealCard key={meal._id || meal.id} meal={meal} />
             ))}
           </div>
